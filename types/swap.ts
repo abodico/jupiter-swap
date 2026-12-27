@@ -29,4 +29,10 @@ export interface SwapQuote {
     expireAt?: string
     errorCode?: number
     errorMessage?: string
+    signatureFeeLamports?: number
+    signatureFeePayer?: string | null
+    prioritizationFeeLamports?: number
+    prioritizationFeePayer?: string | null
+    rentFeeLamports?: number
+    rentFeePayer?: string | null
 }

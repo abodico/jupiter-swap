@@ -11,6 +11,8 @@ import { useWallet } from "@solana/wallet-adapter-react"
 import { useTokenBalance } from "@/hooks/useTokenBalance"
 import { useSwap } from "@/hooks/useSwap"
 import { getSwapButtonState } from "@/lib/swap/get-swap-button-state"
+import { useSolBalance } from "@/hooks/useSolBalance"
+import { validateSwapBalance } from "@/lib/swap/validate-swap-balance"
 
 export function SwapForm() {
     const [inputToken, setInputToken] = useState<Token | null>(null)
@@ -71,26 +73,42 @@ export function SwapForm() {
         inputToken?.id,
     )
 
+    const solBalance = useSolBalance()
+
+    const solBalanceLamports = BigInt(solBalance.data?.lamports ?? "0")
+
+    const isCurrentQuote = Boolean(
+        quote &&
+        publicKey &&
+        quote.taker === publicKey.toBase58() &&
+        quote.inputMint === inputToken?.id &&
+        quote.outputMint === outputToken?.id &&
+        quote.inAmount === rawAmount,
+    )
+
+    const balanceValidation =
+        quote &&
+        publicKey &&
+        inputToken &&
+        isCurrentQuote &&
+        isBalanceReady &&
+        solBalance.isSuccess
+            ? validateSwapBalance({
+                  quote,
+                  walletAddress: publicKey.toBase58(),
+                  inputMint: inputToken.id,
+                  inputBalance: balance,
+                  solBalance: solBalanceLamports,
+              })
+            : null
+
     const hasInsufficientBalance =
         connected &&
         isBalanceReady &&
         rawAmount !== null &&
         BigInt(rawAmount) > balance
 
-    const hasSufficientBalance =
-        connected &&
-        isBalanceReady &&
-        rawAmount !== null &&
-        BigInt(rawAmount) > 0n &&
-        BigInt(rawAmount) <= balance
-
-    console.log("Quote:", quote)
-
-    console.log("Order validation:", {
-        hasTransaction: Boolean(quote?.transaction),
-        hasRequestId: Boolean(quote?.requestId),
-        errorMessage: quote?.errorMessage,
-    })
+    const hasSufficientBalance = balanceValidation?.isValid ?? false
 
     const buttonState = getSwapButtonState({
         connected,
@@ -100,7 +118,10 @@ export function SwapForm() {
         hasSufficientBalance,
         isQuoteExpired: isExpired,
         hasValidOrder: Boolean(
-            quote?.transaction && quote?.requestId && !quote?.errorMessage,
+            isCurrentQuote &&
+            quote?.transaction &&
+            quote?.requestId &&
+            !quote?.errorMessage,
         ),
         status,
     })
@@ -235,6 +256,41 @@ export function SwapForm() {
                     <p>Fee rate: {quote.feeBps / 100}%</p>
                     <p>Slippage: {quote.slippageBps / 100}%</p>
                     <p>Router: {quote.router}</p>
+
+                    {balanceValidation && (
+                        <div className="space-y-2 text-sm">
+                            <div className="flex justify-between">
+                                <span>Estimated network fees & rent</span>
+
+                                <span>
+                                    {formatTokenAmount(
+                                        balanceValidation.totalFee.toString(),
+                                        9,
+                                    )}{" "}
+                                    SOL
+                                </span>
+                            </div>
+
+                            <div className="flex justify-between">
+                                <span>Total SOL required</span>
+
+                                <span>
+                                    {formatTokenAmount(
+                                        balanceValidation.requiredSol.toString(),
+                                        9,
+                                    )}{" "}
+                                    SOL
+                                </span>
+                            </div>
+
+                            {!balanceValidation.hasEnoughSol && (
+                                <p className="text-red-500">
+                                    Insufficient SOL to cover the swap and
+                                    required fees.
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 
