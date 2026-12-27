@@ -1,4 +1,5 @@
 import { PublicKey, VersionedTransaction } from "@solana/web3.js"
+import bs58 from "bs58"
 
 export function deserializeTransaction(
     serializedTransaction: string,
@@ -44,4 +45,22 @@ export function validateTransaction(
     if (message.compiledInstructions.length === 0) {
         throw new Error("Transaction contains no instructions")
     }
+}
+
+export function getTransactionSignature(
+    transaction: VersionedTransaction,
+): string | null {
+    const signature = transaction.signatures[0]
+
+    if (!signature) {
+        return null
+    }
+
+    const isUnsigned = signature.every((byte) => byte === 0)
+
+    if (isUnsigned) {
+        return null
+    }
+
+    return bs58.encode(signature)
 }
