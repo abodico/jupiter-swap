@@ -5,8 +5,14 @@ export function useSwapQuote() {
     return useMutation({
         mutationFn: async (params: SwapQuoteParams): Promise<SwapQuote> => {
             const query = new URLSearchParams({
-                ...params,
+                inputMint: params.inputMint,
+                outputMint: params.outputMint,
+                amount: params.amount,
             })
+
+            if (params.taker) {
+                query.set("taker", params.taker)
+            }
 
             const response = await fetch(`/api/swap/order?${query}`)
 

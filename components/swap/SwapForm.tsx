@@ -9,6 +9,8 @@ import { formatTokenAmount } from "@/lib/token"
 import { useQuoteExpiration } from "@/hooks/useQuoteExpiration"
 import { useWallet } from "@solana/wallet-adapter-react"
 import { useTokenBalance } from "@/hooks/useTokenBalance"
+import { useSwap } from "@/hooks/useSwap"
+import { getSwapButtonState } from "@/lib/swap/get-swap-button-state"
 
 export function SwapForm() {
     const [inputToken, setInputToken] = useState<Token | null>(null)
@@ -30,6 +32,16 @@ export function SwapForm() {
         quote ? submittedAt : undefined,
     )
 
+    const {
+        swap,
+        reset,
+        status,
+        error: swapError,
+        result,
+        isSwapping,
+        canSign,
+    } = useSwap()
+
     let rawAmount: string | null = null
     let error: string | null = null
 
@@ -45,9 +57,15 @@ export function SwapForm() {
         error = "Select different tokens"
     }
 
-    const isValid = Boolean(inputToken && outputToken && rawAmount && !error)
+    const isValid = Boolean(
+        inputToken &&
+        outputToken &&
+        rawAmount &&
+        BigInt(rawAmount) > 0n &&
+        !error,
+    )
 
-    const { connected } = useWallet()
+    const { connected, publicKey } = useWallet()
 
     const { balance, isSuccess: isBalanceReady } = useTokenBalance(
         inputToken?.id,
@@ -59,6 +77,34 @@ export function SwapForm() {
         rawAmount !== null &&
         BigInt(rawAmount) > balance
 
+    const hasSufficientBalance =
+        connected &&
+        isBalanceReady &&
+        rawAmount !== null &&
+        BigInt(rawAmount) > 0n &&
+        BigInt(rawAmount) <= balance
+
+    console.log("Quote:", quote)
+
+    console.log("Order validation:", {
+        hasTransaction: Boolean(quote?.transaction),
+        hasRequestId: Boolean(quote?.requestId),
+        errorMessage: quote?.errorMessage,
+    })
+
+    const buttonState = getSwapButtonState({
+        connected,
+        canSign,
+        hasValidAmount: isValid,
+        isLoadingQuote: isPending,
+        hasSufficientBalance,
+        isQuoteExpired: isExpired,
+        hasValidOrder: Boolean(
+            quote?.transaction && quote?.requestId && !quote?.errorMessage,
+        ),
+        status,
+    })
+
     function handleGetQuote() {
         if (!isValid || !inputToken || !outputToken || !rawAmount) {
             return
@@ -68,8 +114,23 @@ export function SwapForm() {
             inputMint: inputToken.id,
             outputMint: outputToken.id,
             amount: rawAmount,
+            taker: publicKey?.toBase58(),
         })
     }
+
+    async function handleSwap() {
+        if (!quote || buttonState.disabled || isSwapping) {
+            return
+        }
+
+        try {
+            await swap(quote)
+        } catch (error) {
+            console.error("Swap execution error:", error)
+        }
+    }
+
+    const isFormLocked = isSwapping || status === "unknown"
 
     return (
         <div className="max-w-md space-y-4 rounded-2xl border p-5">
@@ -79,12 +140,15 @@ export function SwapForm() {
                 <TokenSelector
                     selectedToken={inputToken}
                     onSelect={(token) => {
+                        if (isFormLocked) return
+
                         setInputToken(token)
                         resetQuote()
                     }}
                 />
 
                 <input
+                    disabled={isFormLocked}
                     value={amount}
                     onChange={(e) => {
                         setAmount(e.target.value)
@@ -102,6 +166,8 @@ export function SwapForm() {
                 <TokenSelector
                     selectedToken={outputToken}
                     onSelect={(token) => {
+                        if (isFormLocked) return
+
                         setOutputToken(token)
                         resetQuote()
                     }}
@@ -111,7 +177,7 @@ export function SwapForm() {
             {error && <p className="text-sm text-red-500">{error}</p>}
 
             <button
-                disabled={!isValid || isPending}
+                disabled={!isValid || isPending || isFormLocked}
                 onClick={handleGetQuote}
                 className="w-full rounded-xl bg-blue-600 p-3 text-white disabled:opacity-50"
             >
@@ -172,7 +238,53 @@ export function SwapForm() {
                 </div>
             )}
 
+            {quote && (
+                <button
+                    type="button"
+                    onClick={handleSwap}
+                    disabled={buttonState.disabled}
+                    className="
+            w-full rounded-xl
+            bg-purple-600 p-3
+            font-semibold text-white
+            transition-colors
+            hover:bg-purple-700
+            disabled:cursor-not-allowed
+            disabled:opacity-50
+        "
+                >
+                    {buttonState.label}
+                </button>
+            )}
+
             {quoteError && <p className="text-red-500">{quoteError.message}</p>}
+            {status === "error" && swapError && (
+                <div className="rounded-xl bg-red-500/10 p-3 text-red-500">
+                    {swapError}
+                </div>
+            )}
+
+            {status === "unknown" && (
+                <div className="rounded-xl bg-yellow-500/10 p-3 text-yellow-500">
+                    Transaction status is unknown. Please verify the original
+                    transaction before attempting another swap.
+                </div>
+            )}
+
+            {status === "success" && result?.signature && (
+                <div className="space-y-2 rounded-xl bg-green-500/10 p-3 text-green-500">
+                    <p>Swap completed successfully!</p>
+
+                    <a
+                        href={`https://explorer.solana.com/tx/${result.signature}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline"
+                    >
+                        View transaction
+                    </a>
+                </div>
+            )}
         </div>
     )
 }
